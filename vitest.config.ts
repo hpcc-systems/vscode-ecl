@@ -10,7 +10,7 @@ export default defineConfig({
     },
     test: {
         // Match test files using common patterns
-        include: ['test/**/*.test.ts', 'src/__tests__/**/*.{test,spec}.ts'],
+        include: ['test/**/*.test.ts', 'src/__tests__/**/*.{test,spec}.ts', 'src/__tests__/sqltools-*.test.ts'],
         exclude: [
             '**/node_modules/**',
             '**/dist/**',

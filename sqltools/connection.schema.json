@@ -1,0 +1,54 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "sqlUrl": {
+      "title": "WsSQL2 URL",
+      "description": "WsSQL2 endpoint, usually on port 8510 (not the ECL Watch URL).",
+      "type": "string",
+      "pattern": "^https?://[^\\s]+$"
+    },
+    "eclWatchUrl": {
+      "title": "ECL Watch / ESP URL (optional)",
+      "description": "Enables lazy scope browsing using DFUFileView.",
+      "type": "string",
+      "pattern": "^https?://[^\\s]+$"
+    },
+    "user": {
+      "title": "User",
+      "type": "string"
+    },
+    "password": {
+      "title": "Password",
+      "description": "The password is retrieved from VS Code secret storage when available.",
+      "type": "string"
+    },
+    "askForPassword": {
+      "title": "Ask for password when connecting",
+      "type": "boolean",
+      "default": true
+    },
+    "rejectUnauthorized": {
+      "title": "Verify TLS certificates",
+      "description": "Keep enabled except when testing with a trusted self-signed server.",
+      "type": "boolean",
+      "default": true
+    },
+    "fetchSize": {
+      "title": "Fetch size",
+      "description": "Maximum rows per WsSQL2 fetch request.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295,
+      "default": 100
+    },
+    "previewLimit": {
+      "title": "Preview row limit",
+      "description": "Maximum rows retained per statement. Does not limit the Logical Files explorer.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295,
+      "default": 1000
+    }
+  }
+}

@@ -8,7 +8,8 @@ import { join } from "@hpcc-js/util";
 vi.mock("vscode", () => ({
     window: { registerWebviewViewProvider: vi.fn() },
     commands: { registerCommand: vi.fn(), executeCommand: vi.fn() },
-    Uri: { joinPath: vi.fn(() => "resource") }
+    Uri: { joinPath: vi.fn(() => "resource") },
+    workspace: { fs: {} }
 }));
 vi.mock("../hpccplatform/session", () => ({
     sessionManager: { onDidChangeSession: vi.fn() }

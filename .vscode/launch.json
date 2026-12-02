@@ -11,6 +11,24 @@
     ],
     "configurations": [
         {
+            "name": "SQLTools: Launch HPCC Driver",
+            "type": "extensionHost",
+            "request": "launch",
+            "runtimeExecutable": "${execPath}",
+            "preLaunchTask": "npm: build-ts-dev",
+            "autoAttachChildProcesses": true,
+            "args": [
+                "--extensionDevelopmentPath=${workspaceFolder}",
+                "${workspaceFolder}/ecl-sample/ProgGuide/CrossTab.sql"
+            ],
+            "outFiles": [
+                "${workspaceFolder}/dist/**/*.js"
+            ],
+            "skipFiles": [
+                "<node_internals>/**"
+            ]
+        },
+        {
             "name": "Launch Extension",
             "type": "extensionHost",
             "request": "launch",

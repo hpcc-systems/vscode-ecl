@@ -2,8 +2,9 @@ import type { WsDfu, XSDXMLNode } from "@hpcc-js/comms";
 import * as vscode from "vscode";
 import { sessionManager } from "../hpccplatform/session";
 import localize from "../util/localize";
+import { previewSQL } from "../util/sql";
 import { eclWatchPanelView } from "./eclWatchPanelView";
-import { logicalFileChildren, logicalFileECL, type LogicalFileEntry, type LogicalFileScope } from "./logicalFiles";
+import { DEFAULT_PREVIEW_ROWS, logicalFileChildren, logicalFileECL, type LogicalFileEntry, type LogicalFileScope } from "./logicalFiles";
 import { Item, Tree } from "./tree";
 import { formatLogicalFileURL } from "./util";
 
@@ -31,6 +32,11 @@ export class LogicalFilesTree extends Tree {
             vscode.commands.registerCommand("hpccResources.logicalFiles.openECL", async (item?: Item) => {
                 if (item instanceof LogicalFileItem) {
                     await item.openECL();
+                }
+            }),
+            vscode.commands.registerCommand("hpccResources.logicalFiles.openSQL", async (item?: Item) => {
+                if (item instanceof LogicalFileItem) {
+                    await item.openSQL();
                 }
             }),
             vscode.commands.registerCommand("hpccResources.logicalFiles.copyName", async (item?: Item) => {
@@ -216,6 +222,16 @@ class LogicalFileItem extends Item<LogicalFilesTree> {
     async copyName() {
         try {
             await vscode.env.clipboard.writeText(this.file.Name);
+        } catch (e) {
+            vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
+        }
+    }
+
+    async openSQL() {
+        try {
+            const content = `${previewSQL(this.file.Name, DEFAULT_PREVIEW_ROWS)};\n`;
+            const document = await vscode.workspace.openTextDocument({ language: "sql", content });
+            await vscode.window.showTextDocument(document);
         } catch (e) {
             vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
         }

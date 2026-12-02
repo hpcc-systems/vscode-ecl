@@ -208,6 +208,10 @@ export class LaunchConfig implements LaunchRequestArguments {
         return config(this._lcID, "resultLimit", 100);
     }
 
+    get sqlPort() {
+        return config(this._lcID, "sqlPort");
+    }
+
     get timeoutSecs() {
         return config(this._lcID, "timeoutSecs", 60);
     }

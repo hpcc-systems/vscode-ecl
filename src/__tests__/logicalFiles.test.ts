@@ -79,6 +79,25 @@ describe("logicalFileECL", () => {
         expect(logicalFileECL("a::b", { Ecl: ACCOUNTS_ECL, ContentType: contentType })).toContain(`ds := DATASET('~a::b', Layout, ${format});`);
     });
 
+    it("places nested record definitions before the Layout assignment", () => {
+        const ecl = logicalFileECL("a::b", { Ecl: "layout_accounts := RECORD\n  string20 account;\n END;\n\nRECORD\n  unsigned3 personid;\n  DATASET(layout_accounts) accounts;\n END;\n" });
+        expect(ecl).toBe([
+            "//  Logical file:  a::b",
+            "layout_accounts := RECORD",
+            "  string20 account;",
+            " END;",
+            "",
+            "Layout := RECORD",
+            "  unsigned3 personid;",
+            "  DATASET(layout_accounts) accounts;",
+            " END;",
+            "",
+            "ds := DATASET('~a::b', Layout, THOR);",
+            "OUTPUT(CHOOSEN(ds, 50));",
+            ""
+        ].join("\n"));
+    });
+
     it("keeps a placeholder layout when the platform has no record definition", () => {
         const ecl = logicalFileECL(".::books.json", { Ecl: "", ContentType: "json" });
         expect(ecl).toContain("Layout := RECORD\n    //  TODO:  Record definition is not available for this logical file\n    STRING line;\nEND;");
