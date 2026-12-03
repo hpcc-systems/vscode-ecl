@@ -69,7 +69,9 @@ an Explain command are not included.
 
 The standalone Node/CJS plugin is built to `dist/sqltools-plugin.js` and ships
 with its connection schemas and icons. No runtime driver dependency installation
-or separate HPCC SQLTools extension is needed.
+or separate HPCC SQLTools extension is needed. The bundle targets Node 20;
+explicit resource management (`await using`) is lowered by esbuild rather than
+requiring runtime support for that syntax.
 
 ## Recent Highlights
 
@@ -481,6 +483,9 @@ SQL files (`.sql`) can be submitted directly to an HPCC Platform that exposes th
 - Multiple `;` separated statements each get their own result tab in the ECL Watch panel. A statement only runs when its tab is first shown, so you can go straight to any result without waiting for the others, and a failing statement does not affect the others. Errors appear once the failing statement's tab has been opened. Statements are split by the server's DuckDB parser (WsSQL2 `SplitQuery`). If the server can't split the text (for example because of a syntax error, or on an older server), a local splitter is used so the valid statements still run.
 - Errors appear in the panel's "Issues" tab and as diagnostics (squiggles) in the editor at the reported line/column.
 - Results are paged on demand from a server-side cursor, so there is no workunit to create or monitor. Use "Cancel SQL" to stop a running query and release its cursors.
+  Cancellation marks statements cancelled immediately and waits for in-flight
+  requests to settle before finishing cursor cleanup, including cursors returned
+  after cancellation. Late fetch responses do not add rows to cancelled results.
 
 ```typescript
   // Number of rows fetched per SQL result page

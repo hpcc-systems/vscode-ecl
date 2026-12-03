@@ -37,6 +37,7 @@ export class SQLRun implements AsyncDisposable {
     private readonly _stmts: StatementRuntime[];
     private readonly _listeners = new Set<(state: SQLRunState) => void>();
     private _cancelled = false;
+    private _cancellation?: Promise<void>;
     private _disposed = false;
 
     constructor(private readonly _service: SQL2ServiceLike, statements: SQLStatementInput[], private readonly _opts: SQLRunOptions) {
@@ -108,9 +109,12 @@ export class SQLRun implements AsyncDisposable {
 
     private startStatement(stmt: StatementRuntime): Promise<void> {
         if (!stmt.executed) {
-            stmt.executed = this._abort.signal.aborted || stmt.state.status !== "pending" ?
-                Promise.resolve() :
-                this.executeStatement(stmt);
+            // Register the execution before listeners can cancel synchronously.
+            stmt.executed = Promise.resolve().then(() => {
+                if (!this._abort.signal.aborted && stmt.state.status === "pending") {
+                    return this.executeStatement(stmt);
+                }
+            });
         }
         return stmt.executed;
     }
@@ -124,9 +128,7 @@ export class SQLRun implements AsyncDisposable {
             stmt.state.timings.initMs = stmt.cursor.response.InitMs;
             stmt.state.timings.prepareMs = stmt.cursor.response.PrepareMs;
             stmt.state.columns = (stmt.cursor.response.ResultSetMetadata?.Column ?? []).map(toColumn);
-            if (this._abort.signal.aborted) {
-                await this.closeCursor(stmt);
-            } else {
+            if (!this._abort.signal.aborted) {
                 await this.fetchUntil(stmt, this._opts.fetchSize);
             }
         } catch (e) {
@@ -145,6 +147,7 @@ export class SQLRun implements AsyncDisposable {
             try {
                 while (stmt.cursor?.active && stmt.rows.length < end && !this._abort.signal.aborted) {
                     const response = await stmt.cursor.fetch(this._opts.fetchSize, this._abort.signal);
+                    if (this._abort.signal.aborted) break;
                     const rows = parseRows(response.RowsJSON);
                     if (response.ExecuteMs !== undefined) {
                         stmt.state.timings.executeMs = (stmt.state.timings.executeMs ?? 0) + response.ExecuteMs;
@@ -234,8 +237,8 @@ export class SQLRun implements AsyncDisposable {
         if (cursor) await cursor[Symbol.asyncDispose]();
     }
 
-    async cancel(): Promise<void> {
-        if (this._cancelled) return;
+    cancel(): Promise<void> {
+        if (this._cancellation) return this._cancellation;
         this._cancelled = true;
         this._abort.abort();
         for (const stmt of this._stmts) {
@@ -243,7 +246,18 @@ export class SQLRun implements AsyncDisposable {
                 stmt.state.status = "cancelled";
             }
         }
-        const results = await Promise.allSettled(this._stmts.map(stmt => this.closeCursor(stmt)));
+        this._cancellation = this.finishCancellation();
+        this.emit();
+        return this._cancellation;
+    }
+
+    private async finishCancellation(): Promise<void> {
+        const results = await Promise.allSettled(this._stmts.map(async stmt => {
+            // ExecuteQuery can return a cursor even after its signal is aborted.
+            await stmt.executed;
+            await stmt.chain;
+            await this.closeCursor(stmt);
+        }));
         results.forEach((result, i) => {
             if (result.status === "rejected") {
                 const stmt = this._stmts[i];
@@ -256,7 +270,7 @@ export class SQLRun implements AsyncDisposable {
 
     async dispose(): Promise<void> {
         if (this._disposed) return;
-        if (this._stmts.some(stmt => stmt.state.status === "executing" || stmt.cursor?.active)) {
+        if (this._cancelled || this._stmts.some(stmt => (stmt.executed && stmt.state.status === "pending") || stmt.state.status === "executing" || stmt.cursor?.active)) {
             await this.cancel();
         }
         this._disposed = true;

@@ -152,6 +152,88 @@ describe("sql/executor SQLRun", () => {
     }
     const stmt = (sql: string) => ({ sql, position: { line: 0, character: 0 } });
 
+    it.each([false, true])("waits for late cursor cleanup on cancellation/disposal (cancel from listener: %s)", async cancelFromListener => {
+        const { service, release } = gatedService();
+        let close!: () => void;
+        vi.mocked(service.CloseResultSet).mockImplementation(() => new Promise(resolve => {
+            close = () => resolve({ Closed: true });
+        }));
+        const run = new SQLRun(service, ["s0", "s1"].map(stmt), opts);
+        if (cancelFromListener) {
+            run.onDidUpdate(state => {
+                if (!state.cancelled) void run.cancel();
+            });
+        }
+        const execution = run.start(0);
+        await vi.waitFor(() => expect(service.ExecuteQuery).toHaveBeenCalledOnce());
+        const listener = vi.fn();
+        run.onDidUpdate(listener);
+        const finished = vi.fn();
+        const cancellation = run.cancel().then(finished);
+        const repeatedCancellation = run.cancel().then(finished);
+        const disposal = run.dispose().then(finished);
+        await release("s0");
+        await vi.waitFor(() => expect(service.CloseResultSet).toHaveBeenCalledExactlyOnceWith({ CursorId: "cur-s0" }));
+        try {
+            expect(finished).not.toHaveBeenCalled();
+            expect(run.state()).toMatchObject({ cancelled: true, statements: [{ status: "cancelled" }, { status: "cancelled" }] });
+        } finally {
+            close();
+            await Promise.all([execution, cancellation, repeatedCancellation, disposal]);
+        }
+        expect(service.FetchResultSet).not.toHaveBeenCalled();
+        expect(listener).toHaveBeenCalled();
+        expect(listener.mock.calls.every(([state]) => state.cancelled && state.statements.every(s => s.status === "cancelled"))).toBe(true);
+        await run.start(1);
+        expect(service.ExecuteQuery).toHaveBeenCalledOnce();
+    });
+
+    it("reports failure to close a cursor returned after cancellation", async () => {
+        const { service, release } = gatedService();
+        vi.mocked(service.CloseResultSet).mockRejectedValueOnce(new Error("late close failed"));
+        const run = new SQLRun(service, [stmt("s0")], opts);
+        const execution = run.start(0);
+        await vi.waitFor(() => expect(service.ExecuteQuery).toHaveBeenCalledOnce());
+        const cancellation = run.cancel();
+        await release("s0");
+        await Promise.all([execution, cancellation]);
+        expect(run.state().statements[0]).toMatchObject({
+            status: "cancelled",
+            issues: [expect.objectContaining({ Message: "Cursor cleanup failed: late close failed" })]
+        });
+        expect(service.CloseResultSet).toHaveBeenCalledOnce();
+    });
+
+    it.each([false, true])("does not publish a late fetch after cancellation (complete: %s)", async complete => {
+        const service = fakeService([]);
+        let finishFetch!: () => void;
+        service.FetchResultSet.mockImplementationOnce(() => new Promise(resolve => {
+            finishFetch = () => resolve({ RowsJSON: "[[1]]", Complete: complete });
+        }));
+        const run = new SQLRun(service, [stmt("s0")], opts);
+        const execution = run.start(0);
+        await vi.waitFor(() => expect(service.FetchResultSet).toHaveBeenCalledOnce());
+        const cancellation = run.cancel();
+        finishFetch();
+        await Promise.all([execution, cancellation]);
+        expect(run.state().statements[0]).toMatchObject({ status: "cancelled", rowCount: 0, complete: false });
+        if (complete) {
+            expect(service.CloseResultSet).not.toHaveBeenCalled();
+        } else {
+            expect(service.CloseResultSet).toHaveBeenCalledExactlyOnceWith({ CursorId: "c1" });
+        }
+    });
+
+    it("does not execute a scheduled statement after immediate disposal", async () => {
+        const service = fakeService([]);
+        const run = new SQLRun(service, [stmt("s0")], opts);
+        const execution = run.start(0);
+        await run.dispose();
+        await execution;
+        expect(service.ExecuteQuery).not.toHaveBeenCalled();
+        expect(run.state().statements[0].status).toBe("cancelled");
+    });
+
     it("does not execute any statement until it is requested", async () => {
         const { service, started } = gatedService();
         const run = new SQLRun(service, ["s0", "s1", "s2"].map(stmt), opts);

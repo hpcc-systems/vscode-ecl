@@ -48,6 +48,14 @@ describe("SQLTools mappings", () => {
         expect(String(queries.describeTable(table))).toBe("DESCRIBE SELECT * FROM hpcc_scan('scope::O''Brien')");
     });
 
+    it.each([
+        ["scope::${1:field}", "hpcc_scan('scope::\\${1:field\\}')"],
+        ["scope::$0}", "hpcc_scan('scope::\\$0\\}')"],
+        ["scope::O'Brien\\$0}", String.raw`hpcc_scan('scope::O''Brien\\\$0\}')`]
+    ])("escapes snippet metacharacters without altering SQL escaping: %s", (name, snippet) => {
+        expect(fileToTable({ Name: name }).snippet).toBe(snippet);
+    });
+
     it("groups nested scopes, sorts folders before files, and preserves full names", () => {
         const files = [
             { Name: "scope::nested::b" }, { Name: "scope::nested::a" },
