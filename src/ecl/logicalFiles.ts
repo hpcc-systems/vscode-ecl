@@ -68,11 +68,20 @@ function datasetFormat(detail: LogicalFileDefinition): "THOR" | "CSV" | "XML" | 
 export function logicalFileECL(name: string, detail: LogicalFileDefinition, rows = DEFAULT_PREVIEW_ROWS): string {
     if (!Number.isSafeInteger(rows) || rows < 1) throw new Error("rows must be a positive integer");
     const ecl = detail.Ecl?.trim();
-    const layout = ecl ? (ecl.endsWith(";") ? ecl : `${ecl};`) : "RECORD\n    //  TODO:  Record definition is not available for this logical file\n    STRING line;\nEND;";
+    let definitions = "";
+    let layout = "RECORD\n    //  TODO:  Record definition is not available for this logical file\n    STRING line;\nEND;";
+    if (ecl) {
+        // Nested record definitions ("name := RECORD ... END;") precede the main, unnamed RECORD.
+        const main = /(?:^|;)\s*RECORD\b/.exec(ecl);
+        const start = main ? main.index + main[0].search(/RECORD\b/) : 0;
+        definitions = ecl.slice(0, start).trim();
+        const body = ecl.slice(start).trim();
+        layout = body.endsWith(";") ? body : `${body};`;
+    }
     const fileName = eclString(`~${name.replace(/^~/, "")}`);
     const format = datasetFormat(detail);
     const source = format === "INDEX" ?
         `idx := INDEX(Layout, ${fileName});\nOUTPUT(CHOOSEN(idx, ${rows}));` :
         `ds := DATASET(${fileName}, Layout, ${format});\nOUTPUT(CHOOSEN(ds, ${rows}));`;
-    return `//  Logical file:  ${name.replace(/[\r\n]+/g, " ")}\nLayout := ${layout}\n\n${source}\n`;
+    return `//  Logical file:  ${name.replace(/[\r\n]+/g, " ")}\n${definitions ? `${definitions}\n\n` : ""}Layout := ${layout}\n\n${source}\n`;
 }

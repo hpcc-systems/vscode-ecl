@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { parseXSD } from "@hpcc-js/comms";
 import type { ExtensionContext } from "vscode";
 import type { Item } from "../ecl/tree";
 
@@ -18,11 +19,14 @@ const mocks = vi.hoisted(() => ({
         fetchBuild: vi.fn(),
         launchRequestArgs: { serverAddress: "localhost" },
         fetchLogicalFileScope: vi.fn(),
-        fetchLogicalFileDetail: vi.fn()
+        fetchLogicalFileDetail: vi.fn(),
+        fetchLogicalFileSchema: vi.fn()
     }
 }));
 
 vi.mock("vscode", () => ({
+    TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
+    ThemeIcon: class { constructor(public id: string) { } },
     EventEmitter: class { event = vi.fn(); },
     window: {
         createTreeView: vi.fn(() => ({})),
@@ -51,12 +55,12 @@ vi.mock("../ecl/eclWatchPanelView", () => ({ eclWatchPanelView: {} }));
 
 import { LogicalFilesTree } from "../ecl/logicalFilesTree";
 
-describe("logical-file copy commands", () => {
+describe("logical-file commands and fields", () => {
     let file: Item;
     beforeEach(async () => {
         vi.clearAllMocks();
         mocks.clipboard.mockResolvedValue(undefined);
-        mocks.session.fetchLogicalFileScope.mockResolvedValue([{ Name: "scope::people" }]);
+        mocks.session.fetchLogicalFileScope.mockResolvedValue([{ Name: "scope::people", NodeGroup: "thor" }]);
         const tree = LogicalFilesTree.attach({ subscriptions: [] } as unknown as ExtensionContext);
         [file] = await tree.scopeChildren("scope");
     });
@@ -103,6 +107,92 @@ describe("logical-file copy commands", () => {
             content: expect.stringContaining(`Layout := ${record.trim()}`)
         });
         expect(mocks.showTextDocument).toHaveBeenCalledWith(document);
+    });
+
+    it("opens a bounded SQL preview without fetching file metadata", async () => {
+        const document = { languageId: "sql" };
+        mocks.openTextDocument.mockResolvedValue(document);
+        await mocks.commands.get("hpccResources.logicalFiles.openSQL")!(file);
+        expect(mocks.openTextDocument).toHaveBeenCalledWith({
+            language: "sql",
+            content: "SELECT * FROM hpcc_scan('scope::people') LIMIT 50;\n"
+        });
+        expect(mocks.showTextDocument).toHaveBeenCalledWith(document);
+        expect(mocks.session.fetchLogicalFileDetail).not.toHaveBeenCalled();
+        expect(mocks.session.fetchLogicalFileSchema).not.toHaveBeenCalled();
+    });
+
+    it("escapes quotes in the full filename when opening SQL", async () => {
+        mocks.session.fetchLogicalFileScope.mockResolvedValue([{ Name: "scope::O'Brien" }]);
+        const tree = LogicalFilesTree.attach({ subscriptions: [] } as unknown as ExtensionContext);
+        const [quotedFile] = await tree.scopeChildren("scope");
+        await mocks.commands.get("hpccResources.logicalFiles.openSQL")!(quotedFile);
+        expect(mocks.openTextDocument).toHaveBeenCalledWith({
+            language: "sql",
+            content: "SELECT * FROM hpcc_scan('scope::O''Brien') LIMIT 50;\n"
+        });
+    });
+
+    it("reports SQL document failures", async () => {
+        mocks.openTextDocument.mockRejectedValueOnce(new Error("Cannot open document"));
+        await mocks.commands.get("hpccResources.logicalFiles.openSQL")!(file);
+        expect(mocks.showErrorMessage).toHaveBeenCalledWith("Cannot open document");
+        expect(mocks.showTextDocument).not.toHaveBeenCalled();
+    });
+
+    it("loads field names and types lazily, including nested fields and sets", async () => {
+        const schema = parseXSD(`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+            <xs:element name="Dataset"><xs:complexType><xs:sequence>
+                <xs:element name="Row"><xs:complexType><xs:sequence>
+                    <xs:element name="id" type="xs:unsignedInt"/>
+                    <xs:element name="name" type="string20"/>
+                    <xs:element name="address"><xs:complexType><xs:sequence>
+                        <xs:element name="street" type="xs:string"/>
+                    </xs:sequence></xs:complexType></xs:element>
+                    <xs:element name="tags"><xs:complexType><xs:sequence>
+                        <xs:element name="All"/>
+                        <xs:element name="Item" type="xs:string"/>
+                    </xs:sequence></xs:complexType></xs:element>
+                </xs:sequence></xs:complexType></xs:element>
+            </xs:sequence></xs:complexType></xs:element>
+        </xs:schema>`);
+        mocks.session.fetchLogicalFileSchema.mockResolvedValue(schema);
+        expect(file.initialCollapseState()).toBe(1);
+        expect(mocks.session.fetchLogicalFileSchema).not.toHaveBeenCalled();
+        const fields = await file.getChildren();
+        expect(mocks.session.fetchLogicalFileSchema).toHaveBeenCalledWith("scope::people", "thor");
+        expect(fields.map(field => [field.getLabel(), field.getDescription()])).toEqual([
+            ["id", "xs:unsignedInt"],
+            ["name", "string20"],
+            ["address", "RECORD"],
+            ["tags", "SET OF xs:string"]
+        ]);
+        expect(fields[0].hasChildren()).toBe(false);
+        expect(fields[0].contextValue()).toBe("LogicalFileField");
+        expect(fields[0].command()).toBeUndefined();
+        expect(fields[0].getTooltip()).toBe("id: xs:unsignedInt");
+        expect(fields[0].iconPath()).toEqual({ id: "symbol-field" });
+        expect(fields[2].hasChildren()).toBe(true);
+        const nested = await fields[2].getChildren();
+        expect(nested.map(field => [field.getLabel(), field.getDescription()])).toEqual([["street", "xs:string"]]);
+        expect(mocks.session.fetchLogicalFileSchema).toHaveBeenCalledTimes(1);
+        expect(file.command()?.command).toBe("hpccResources.logicalFiles.view");
+    });
+
+    it.each([null, { fields: () => [] }])("shows a clear message when the field schema is unavailable (%s)", async schema => {
+        mocks.session.fetchLogicalFileSchema.mockResolvedValue(schema);
+        const [error] = await file.getChildren();
+        expect(error.contextValue()).toBe("LogicalFileError");
+        expect(error.getLabel()).toBe("Fields are not available for this logical file");
+    });
+
+    it("shows schema-fetch errors in the tree and allows retrying", async () => {
+        mocks.session.fetchLogicalFileSchema.mockRejectedValueOnce(new Error("Schema connection failed"));
+        const [error] = await file.getChildren();
+        expect(error.getLabel()).toBe("Schema connection failed");
+        mocks.session.fetchLogicalFileSchema.mockResolvedValue({ fields: () => [] });
+        await file.getChildren();
+        expect(mocks.session.fetchLogicalFileSchema).toHaveBeenCalledTimes(2);
     });
 
     it.each([undefined, "", " \n "])("reports an unavailable record (%s) without changing the clipboard", async Ecl => {
