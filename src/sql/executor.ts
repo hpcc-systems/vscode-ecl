@@ -243,7 +243,14 @@ export class SQLRun implements AsyncDisposable {
                 stmt.state.status = "cancelled";
             }
         }
-        await Promise.all(this._stmts.map(stmt => this.closeCursor(stmt)));
+        const results = await Promise.allSettled(this._stmts.map(stmt => this.closeCursor(stmt)));
+        results.forEach((result, i) => {
+            if (result.status === "rejected") {
+                const stmt = this._stmts[i];
+                const reason = result.reason;
+                stmt.state.issues.push(this.toIssue(stmt, { Source: "WsSQL2", Message: `Cursor cleanup failed: ${reason instanceof Error ? reason.message : String(reason)}` }));
+            }
+        });
         this.emit();
     }
 

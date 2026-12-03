@@ -125,6 +125,26 @@ describe("ECL Watch navigation", () => {
         });
     });
 
+    it("releases the SQL run listener when navigating to a workunit or logical file", async () => {
+        const preview = await setup();
+        for (const navigate of [
+            () => preview.provider.navigateTo(launch, "W20261029-123456"),
+            () => preview.provider.navigateToLogicalFile(launch, "test::second", "thor")
+        ]) {
+            const dispose = vi.fn();
+            preview.provider.navigateSql({
+                runId: "r1",
+                state: () => ({ runId: "r1", title: "t", complete: true, cancelled: false, statements: [] }),
+                fetchRange: vi.fn(),
+                cancel: vi.fn(),
+                onDidUpdate: () => ({ dispose })
+            });
+            expect(dispose).not.toHaveBeenCalled();
+            navigate();
+            expect(dispose).toHaveBeenCalledTimes(1);
+        }
+    });
+
     it("preserves the configured server path for logical-file and workunit previews", async () => {
         const preview = await setup();
         const config = { ...launch, path: "/hpcc/proxy/" };

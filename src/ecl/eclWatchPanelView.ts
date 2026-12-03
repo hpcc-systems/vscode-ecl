@@ -179,12 +179,20 @@ export class ECLWatchPanelView implements vscode.WebviewViewProvider {
             // Session changes should not replace SQL results.
             return;
         }
+        this.releaseSqlRun();
         this._mode = "wu";
         this._navigate({ protocol, serverAddress, port, path, user, password, rejectUnauthorized, name, type, targetCluster, wuid, resultName, show });
     }
 
+    private releaseSqlRun() {
+        this._sqlRunListener?.dispose();
+        this._sqlRunListener = undefined;
+        this._sqlRun = undefined;
+    }
+
     navigateToLogicalFile(launchRequestArgs: LaunchRequestArguments, logicalFile: string, nodeGroup?: string, show = true) {
         const { protocol, serverAddress, port, path, user, password, rejectUnauthorized, name, type, targetCluster } = launchRequestArgs;
+        this.releaseSqlRun();
         this._mode = "wu";
         this._navigate({ protocol, serverAddress, port, path, user, password, rejectUnauthorized, name, type, targetCluster, wuid: "", logicalFile, nodeGroup, show });
     }
@@ -233,7 +241,7 @@ export class ECLWatchPanelView implements vscode.WebviewViewProvider {
     navigateSql(run: SqlRunSource, show = true) {
         this._mode = "sql";
         this._prevHash = undefined;
-        this._sqlRunListener?.dispose();
+        this.releaseSqlRun();
         this._sqlRun = run;
         this._sqlRunListener = run.onDidUpdate(state => this.postSqlState(state));
         vscode.commands.executeCommand("setContext", "ecl.watch.lite.hasWuid", false);

@@ -103,6 +103,18 @@ describe("sql/executor SQLRun", () => {
         expect(service.CloseResultSet).toHaveBeenCalledTimes(1);
     });
 
+    it("cancel still notifies listeners and records an issue when closing a cursor fails", async () => {
+        const service = fakeService([rows(0, 2), rows(2, 2)]);
+        service.CloseResultSet.mockRejectedValueOnce(new Error("close failed"));
+        const run = new SQLRun(service, [{ sql: "SELECT 1", position: { line: 0, character: 0 } }], opts);
+        await run.start(0);
+        const listener = vi.fn();
+        run.onDidUpdate(listener);
+        await expect(run.cancel()).resolves.toBeUndefined();
+        expect(listener).toHaveBeenCalled();
+        expect(run.state().statements[0].issues[0].Message).toContain("close failed");
+    });
+
     it("cancel closes open cursors and marks pending statements cancelled", async () => {
         const service = fakeService([rows(0, 2), rows(2, 2)]);
         const run = new SQLRun(service, [{ sql: "SELECT 1", position: { line: 0, character: 0 } }], opts);
