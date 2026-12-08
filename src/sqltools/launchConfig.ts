@@ -1,4 +1,4 @@
-import { LaunchConfig, launchConfigurations, NO_SELECTION } from "../hpccplatform/launchConfig";
+import { LaunchConfig, launchConfigurationOrigin, launchConfigurations, NO_SELECTION } from "../hpccplatform/launchConfig";
 import { sqlBaseUrl } from "../sql/endpoint";
 
 export interface LaunchConfigPreset {
@@ -8,6 +8,7 @@ export interface LaunchConfigPreset {
     user: string;
     rejectUnauthorized: boolean;
     connectionTimeout: number;
+    scope: "global" | "workspace";
 }
 
 export function refreshLaunchConfigurations(): void {
@@ -33,7 +34,8 @@ export function launchConfigPresets(): LaunchConfigPreset[] {
                 eclWatchUrl: `${config.protocol}://${config.serverAddress}:${config.port}`,
                 user: config.user,
                 rejectUnauthorized: config.rejectUnauthorized ?? true,
-                connectionTimeout: config.timeoutSecs ?? 60
+                connectionTimeout: config.timeoutSecs ?? 60,
+                scope: launchConfigurationOrigin(name) ?? "workspace"
             };
         })
         .filter((preset): preset is LaunchConfigPreset => !!preset);

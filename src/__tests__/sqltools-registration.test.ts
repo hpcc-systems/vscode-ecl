@@ -92,7 +92,8 @@ describe("optional SQLTools registration", () => {
             eclWatchUrl: "https://hpcc.example.com:18010",
             user: "alice",
             rejectUnauthorized: false,
-            connectionTimeout: 30
+            connectionTimeout: 30,
+            scope: "global"
         }]);
         mocks.launchConfigFor.mockImplementation(name => name === "production" ? mocks.currentLaunchConfig : undefined);
     });
@@ -201,7 +202,8 @@ describe("optional SQLTools registration", () => {
                 eclWatchUrl: "https://hpcc-new.example.com:18010",
                 user: "alice",
                 rejectUnauthorized: true,
-                connectionTimeout: 45
+                connectionTimeout: 45,
+                scope: "global"
             },
             {
                 name: "test",
@@ -209,7 +211,8 @@ describe("optional SQLTools registration", () => {
                 eclWatchUrl: "http://test.example.com:8010",
                 user: "tester",
                 rejectUnauthorized: true,
-                connectionTimeout: 60
+                connectionTimeout: 60,
+                scope: "global"
             }
         ]);
         f.configurationChange();
@@ -260,7 +263,8 @@ describe("optional SQLTools registration", () => {
                 eclWatchUrl: "https://hpcc-updated.example.com:18010",
                 user: "alice",
                 rejectUnauthorized: true,
-                connectionTimeout: 45
+                connectionTimeout: 45,
+                scope: "global"
             }
         ]);
         f.configurationChange();
@@ -268,6 +272,41 @@ describe("optional SQLTools registration", () => {
             sqlUrl: "https://hpcc-updated.example.com:18510",
             connectionTimeout: 45
         }));
+    });
+
+    it("does not synchronize workspace launch profiles into global SQLTools connections", async () => {
+        const globalConnection = { name: "global-managed", driver: "HPCC SQL", eclLaunchConfig: "global-managed" };
+        mocks.sqltoolsConnections = [globalConnection];
+        mocks.workspaceSqltoolsConnections = [];
+        mocks.launchConfigPresets.mockReturnValue([
+            {
+                name: "global-managed",
+                sqlUrl: "https://global.example.com:18510",
+                eclWatchUrl: "https://global.example.com:18010",
+                user: "global",
+                rejectUnauthorized: true,
+                connectionTimeout: 60,
+                scope: "global"
+            },
+            {
+                name: "workspace-only",
+                sqlUrl: "https://workspace.example.com:18510",
+                eclWatchUrl: "https://workspace.example.com:18010",
+                user: "workspace",
+                rejectUnauthorized: true,
+                connectionTimeout: 60,
+                scope: "workspace"
+            }
+        ]);
+        const f = fixture();
+        mocks.getExtension.mockReturnValue(f.sqltools);
+        activate(f.context);
+
+        await vi.waitFor(() => {
+            expect(mocks.sqltoolsConnections[0]).toHaveProperty("sqlUrl", "https://global.example.com:18510");
+            expect(mocks.workspaceSqltoolsConnections?.map(connection => connection.eclLaunchConfig)).toEqual(["global-managed", "workspace-only"]);
+        });
+        expect(mocks.sqltoolsConnections.map(connection => connection.eclLaunchConfig)).toEqual(["global-managed"]);
     });
 
     it("resolves stored passwords for synchronized launch profiles", async () => {

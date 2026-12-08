@@ -36,12 +36,14 @@ export {
 };
 
 let g_launchConfigurations: { [name: string]: LaunchRequestArguments };
-function addLaunchConfiguration(configurations, source?: string) {
+const g_launchConfigurationOrigins: { [name: string]: "global" | "workspace" } = {};
+function addLaunchConfiguration(configurations, source?: string, scope: "global" | "workspace" = "workspace") {
     for (const launchConfig of configurations ?? []) {
         if (launchConfig.type === "ecl" && launchConfig.name) {
             const name = launchConfig.name + (source ? ` (${source})` : "");
             g_launchConfigurations[name] = { ...launchConfig };
             g_launchConfigurations[name].name = name;
+            g_launchConfigurationOrigins[name] = scope;
         }
     }
 }
@@ -49,7 +51,7 @@ function addLaunchConfiguration(configurations, source?: string) {
 function gatherServers(wuf?: vscode.WorkspaceFolder, wufCount: number = 0) {
     const eclLaunch = vscode.workspace.getConfiguration("launch", wuf?.uri);
     const configs = eclLaunch.inspect("configurations");
-    addLaunchConfiguration(configs.globalValue, localize("user settings"));
+    addLaunchConfiguration(configs.globalValue, localize("user settings"), "global");
     addLaunchConfiguration(configs.workspaceFolderValue, wufCount > 1 ? wuf?.name : undefined);
     addLaunchConfiguration(configs.workspaceValue, wufCount > 1 ? wuf?.name : undefined);
 }
@@ -67,6 +69,9 @@ export function launchConfigurations(refresh = false): LaunchRequestArguments[] 
                 path: ""
             }
         };
+        for (const name of Object.keys(g_launchConfigurationOrigins)) {
+            delete g_launchConfigurationOrigins[name];
+        }
 
         if (vscode.workspace.workspaceFolders) {
             for (const wuf of vscode.workspace.workspaceFolders) {
@@ -77,6 +82,13 @@ export function launchConfigurations(refresh = false): LaunchRequestArguments[] 
         }
     }
     return Object.values(g_launchConfigurations);
+}
+
+export function launchConfigurationOrigin(name: string): "global" | "workspace" | undefined {
+    if (!g_launchConfigurations) {
+        launchConfigurations(true);
+    }
+    return g_launchConfigurationOrigins[name];
 }
 
 export function launchConfiguration(name: string): LaunchRequestArguments | undefined {

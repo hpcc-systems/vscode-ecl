@@ -1,12 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
 import type { LaunchRequestArguments } from "../debugger/launchRequestArguments";
 
-const mocks = vi.hoisted(() => ({ configurations: [] as LaunchRequestArguments[] }));
+const mocks = vi.hoisted(() => ({
+    configurations: [] as LaunchRequestArguments[],
+    globalConfigurations: [] as LaunchRequestArguments[],
+    workspaceFolders: undefined as { uri: unknown }[] | undefined
+}));
 
 vi.mock("vscode", () => ({
     workspace: {
+        get workspaceFolders() {
+            return mocks.workspaceFolders;
+        },
         getConfiguration: () => ({
-            inspect: () => ({ workspaceValue: mocks.configurations }),
+            inspect: () => ({
+                globalValue: mocks.globalConfigurations,
+                workspaceValue: mocks.configurations
+            }),
             get: () => undefined
         })
     }
@@ -24,6 +34,7 @@ vi.mock("../ecl/util", () => ({
 vi.mock("../util/credentialManager", () => ({ credentialManager: {} }));
 
 import { LaunchConfig, launchConfigurations } from "../hpccplatform/launchConfig";
+import { launchConfigPresets } from "../sqltools/launchConfig";
 import { sqlBaseUrl } from "../sql/endpoint";
 
 describe("active launch configuration WsSQL2 port", () => {
@@ -49,5 +60,32 @@ describe("active launch configuration WsSQL2 port", () => {
         expect(config.sqlPort).toBe(sqlPort);
         expect(sqlBaseUrl(config)).toBe(`${protocol}://localhost:${expectedPort}/`);
         expect(config.port).toBe(8010);
+    });
+
+    it("marks user and workspace launch profiles by their configuration scope", () => {
+        const globalConfig: LaunchRequestArguments = {
+            name: "global",
+            type: "ecl",
+            request: "launch",
+            protocol: "https",
+            serverAddress: "global.example.com",
+            port: 18010,
+            targetCluster: "thor",
+            path: ""
+        };
+        const workspaceConfig: LaunchRequestArguments = {
+            ...globalConfig,
+            name: "workspace",
+            serverAddress: "workspace.example.com"
+        };
+        mocks.globalConfigurations = [globalConfig];
+        mocks.configurations = [workspaceConfig];
+        mocks.workspaceFolders = [{ uri: {} }];
+
+        launchConfigurations(true);
+        expect(launchConfigPresets().map(({ name, scope }) => ({ name, scope }))).toEqual([
+            { name: "global (user settings)", scope: "global" },
+            { name: "workspace", scope: "workspace" }
+        ]);
     });
 });

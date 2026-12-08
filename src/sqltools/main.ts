@@ -162,7 +162,7 @@ export function activate(context: vscode.ExtensionContext): IDriverExtensionApi 
                 const configured = settings.inspect<HPCCConnection[]>("connections");
                 const presets = launchConfigPresets();
                 const globalConnections = configured?.globalValue ?? [];
-                const syncedGlobalConnections = syncConnectionList(globalConnections, presets);
+                const syncedGlobalConnections = syncConnectionList(globalConnections, presets.filter(preset => preset.scope === "global"));
                 if (JSON.stringify(globalConnections) !== JSON.stringify(syncedGlobalConnections)) {
                     await settings.update("connections", syncedGlobalConnections, vscode.ConfigurationTarget.Global);
                 }
