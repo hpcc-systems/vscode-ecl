@@ -51,7 +51,10 @@ async function bundle(tsconfigRaw, entryPoint, platform, format, plugins = [], {
                 src: "./util/docs.vecdb",
                 dest: path.join(outputDirectory, "docs.vecdb"),
             })
-        ]),
+        ], {
+            // unzipper's optional S3 adapter is not used by the extension.
+            external: ["@aws-sdk/client-s3"]
+        }),
         bundle(tsconfigBrowser, "./src/notebook/renderers/wuRenderer.tsx", "browser", "esm"),
         bundle(tsconfigBrowser, "./src/notebook/renderers/ojsRenderer.ts", "browser", "esm"),
         bundle(tsconfigBrowser, "./src/eclwatch.tsx", "browser", "iife"),
