@@ -1,0 +1,16 @@
+{
+  "ui:order": [
+    "sqlUrl",
+    "eclWatchUrl",
+    "user",
+    "askForPassword",
+    "password",
+    "rejectUnauthorized",
+    "fetchSize",
+    "previewLimit",
+    "*"
+  ],
+  "password": {
+    "ui:widget": "password"
+  }
+}

@@ -10,6 +10,69 @@ This extension adds rich language support for [HPCC Systems](https://hpccsystems
 - HPCC-Platform server support
 - Integrated result viewer
 
+## SQLTools (experimental)
+
+Install [SQLTools](https://marketplace.visualstudio.com/items?itemName=mtxr.sqltools)
+(`mtxr.sqltools`) alongside this extension. SQLTools is optional and is not
+required for ECL features. This integration is available in desktop VS Code,
+not the browser extension.
+
+Configured ECL launch profiles are synchronized into SQLTools'
+`sqltools.connections` setting. Profiles are written globally, and also into
+an existing workspace-level connection list because SQLTools uses that list in
+preference to the global one. Profiles are added, updated, or removed when
+launch configurations change, while unrelated connections at each scope are
+preserved. The SQL URL uses each profile's `sqlPort` (defaulting to 8510 for
+HTTP or 18510 for HTTPS); the ECL Watch URL uses its ESP port. Passwords are
+retrieved from VS Code secret storage when connecting and are not written into
+SQLTools settings.
+
+```sql
+SELECT 1 AS connected;
+SELECT * FROM hpcc_scan('scope::logical_file') LIMIT 100;
+```
+
+Queries use the server's DuckDB-style SQL dialect. Multiple statements produce
+separate results. `fetchSize` controls WsSQL2 fetch batches (default 100);
+`previewLimit` caps rows retained per statement (driver default 1000; SQLTools'
+connection form may supply its own default). Capped results display a
+**Truncated preview** message, not a next-page control. Refine the query or raise
+`previewLimit` to see more. Remaining server cursors are closed on completion,
+truncation, and errors.
+
+The explorer loads from the root scope and loads folders lazily using ESP
+`DFUFileView`: the root request uses `Scope: ""`, and expanding a folder
+requests only that scope.
+The `"."` folder is a literal scope, requested as `Scope: "."` when expanded.
+There is no full-catalog fetch or explorer cap; `previewLimit` applies only to
+query results. Refresh a folder to reload its immediate children. Queries and
+column lookups retain each file's full logical name. Column types come from
+zero-row query metadata, not from parsing ECL records. **Generate Definition
+Query** opens the file's columns as comments plus a runnable bounded
+`hpcc_scan` query (files without runtime record metadata still get the query);
+**Generate Insert Query** reports that logical files are read-only. Without `eclWatchUrl`,
+queries still work and the explorer displays a setup hint. SQL completions and
+an Explain command are not included.
+
+### Debugging the driver
+
+1. Install and enable `mtxr.sqltools` in your development VS Code profile.
+2. Select **SQLTools: Launch HPCC Driver** in Run and Debug and press F5.
+   The launch builds the development bundles, keeps other extensions enabled,
+   opens [the sample SQL file](ecl-sample/ProgGuide/CrossTab.sql), and auto-attaches child
+   processes (including SQLTools' language server).
+3. In the Extension Development Host, add an HPCC connection as above, test
+   the connection, and run `SELECT 1 AS connected`.
+4. Set breakpoints in `src/sqltools/main.ts` for registration or
+   `src/sqltools/ls/driver.ts` for query/explorer code. The latter runs in the
+   SQLTools language-server process, not the extension host.
+
+The standalone Node/CJS plugin is built to `dist/sqltools-plugin.js` and ships
+with its connection schemas and icons. No runtime driver dependency installation
+or separate HPCC SQLTools extension is needed. The bundle targets Node 20;
+explicit resource management (`await using`) is lowered by esbuild rather than
+requiring runtime support for that syntax.
+
 ## Recent Highlights
 
 ### v2.42.1
@@ -27,6 +90,8 @@ This extension adds rich language support for [HPCC Systems](https://hpccsystems
 - Added a "Logical Files" tree to the HPCC Resources view (above Bundles). It browses DFU scopes lazily for the current launch configuration. Each file can:
   - View Content - display the first rows in the "HPCC" panel.
   - Open ECL - open a new ECL document with the record definition and a preview query for up to 50 records (using `DATASET` or `INDEX` as appropriate).
+  - Open SQL - open a new SQL document with `SELECT * FROM hpcc_scan('scope::file') LIMIT 50`.
+  - Expand a file to load its field names and types. Nested fields can also be expanded.
 
 ### v2.38.x
 
@@ -398,6 +463,7 @@ Submitting ECL using VS-Code requires specifying the target environment within t
   "protocol": "http",
   "serverAddress": "localhost",
   "port": 8010,
+  "sqlPort": 8510,
   "targetCluster": "hthor",
   "path": "",
   "abortSubmitOnError": true,
@@ -407,6 +473,26 @@ Submitting ECL using VS-Code requires specifying the target environment within t
   "user": "vscode_user",
   "password": ""
 }
+```
+
+#### SQL Submission (WsSQL2)
+
+SQL files (`.sql`) can be submitted directly to an HPCC Platform that exposes the WsSQL2 service. It uses the active ECL launch configuration, with the same protocol, server address, credentials and TLS settings, and connects to its optional `sqlPort` (default `8510` for HTTP or `18510` for HTTPS). Set `sqlPort` to override the WsSQL2 port independently of the ECL Watch `port`.
+
+- Press `F5`, use the editor title "Submit SQL" button, or right-click and choose "Submit SQL". If there is a selection, only the selection is submitted; otherwise the whole file is.
+- Multiple `;` separated statements each get their own result tab in the ECL Watch panel. A statement only runs when its tab is first shown, so you can go straight to any result without waiting for the others, and a failing statement does not affect the others. Errors appear once the failing statement's tab has been opened. Statements are split by the server's DuckDB parser (WsSQL2 `SplitQuery`). If the server can't split the text (for example because of a syntax error, or on an older server), a local splitter is used so the valid statements still run.
+- Errors appear in the panel's "Issues" tab and as diagnostics (squiggles) in the editor at the reported line/column.
+- Results are paged on demand from a server-side cursor, so there is no workunit to create or monitor. Use "Cancel SQL" to stop a running query and release its cursors.
+  Cancellation marks statements cancelled immediately and waits for in-flight
+  requests to settle before finishing cursor cleanup, including cursors returned
+  after cancellation. Late fetch responses do not add rows to cancelled results.
+
+```typescript
+  // Number of rows fetched per SQL result page
+  "ecl.sql.fetchSize": 1000
+
+  // Maximum number of SQL rows buffered per statement (results are marked truncated beyond this)
+  "ecl.sql.maxBufferedRows": 100000
 ```
 
 ## KEL

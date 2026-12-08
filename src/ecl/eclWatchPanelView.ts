@@ -5,7 +5,9 @@ import { LaunchRequestArguments } from "../debugger/launchRequestArguments";
 import { espUrl, logicalFileUrl, wuDetailsUrl, wuResultUrl } from "../hpccplatform/launchConfig";
 import { sessionManager } from "../hpccplatform/session";
 import type { Messages } from "../eclwatch/messages";
+import type { SQLRange, SQLRunState } from "../sql/types";
 import { credentialManager } from "../util/credentialManager";
+import localize from "../util/localize";
 
 interface NavigateParams extends LaunchRequestArguments {
     wuid: string;
@@ -13,6 +15,14 @@ interface NavigateParams extends LaunchRequestArguments {
     logicalFile?: string;
     nodeGroup?: string;
     show: boolean;
+}
+
+export interface SqlRunSource {
+    readonly runId: string;
+    state(): SQLRunState;
+    fetchRange(statementId: number, start: number, end: number): Promise<SQLRange>;
+    cancel(): Promise<void>;
+    onDidUpdate(listener: (state: SQLRunState) => void): { dispose: () => void };
 }
 
 export let eclWatchPanelView: ECLWatchPanelView;
@@ -25,6 +35,9 @@ export class ECLWatchPanelView implements vscode.WebviewViewProvider {
     private _webviewView?: vscode.WebviewView;
     private _currParams: NavigateParams;
     private _abortControllers = new Map<number, AbortController>();
+    private _mode: "wu" | "sql" = "wu";
+    private _sqlRun?: SqlRunSource;
+    private _sqlRunListener?: { dispose: () => void };
 
     private constructor(ctx: vscode.ExtensionContext) {
         this._ctx = ctx;
@@ -89,7 +102,9 @@ export class ECLWatchPanelView implements vscode.WebviewViewProvider {
                 case "loaded":
                     // A hidden webview can be recreated without resolving the provider again.
                     this._prevHash = undefined;
-                    if (this._currParams) {
+                    if (this._mode === "sql" && this._sqlRun) {
+                        this.postSqlState(this._sqlRun.state());
+                    } else if (this._currParams) {
                         this._navigate(this._currParams);
                     } else {
                         this._webviewView.title = this.title();
@@ -125,6 +140,28 @@ export class ECLWatchPanelView implements vscode.WebviewViewProvider {
                 case "proxyCancel":
                     this._abortControllers.get(message.id)?.abort();
                     break;
+                case "sqlFetch": {
+                    const run = this._sqlRun;
+                    try {
+                        if (!run || run.runId !== message.runId) {
+                            throw new Error(localize("Results are no longer available, please resubmit"));
+                        }
+                        const range = await run.fetchRange(message.statementId, message.start, message.end);
+                        await this._webviewView?.webview.postMessage({ command: "sqlFetchResponse", id: message.id, range } as Messages);
+                    } catch (error) {
+                        await this._webviewView?.webview.postMessage({
+                            command: "sqlFetchResponse",
+                            id: message.id,
+                            error: error instanceof Error ? error.message : String(error)
+                        } as Messages);
+                    }
+                    break;
+                }
+                case "sqlCancel":
+                    if (this._sqlRun?.runId === message.runId) {
+                        await this._sqlRun.cancel();
+                    }
+                    break;
             }
         });
 
@@ -138,11 +175,25 @@ export class ECLWatchPanelView implements vscode.WebviewViewProvider {
     private _prevHash: string;
     navigateTo(launchRequestArgs: LaunchRequestArguments, wuid: string, resultName?: string, show = true) {
         const { protocol, serverAddress, port, path, user, password, rejectUnauthorized, name, type, targetCluster } = launchRequestArgs;
+        if (this._mode === "sql" && !wuid) {
+            // Session changes should not replace SQL results.
+            return;
+        }
+        this.releaseSqlRun();
+        this._mode = "wu";
         this._navigate({ protocol, serverAddress, port, path, user, password, rejectUnauthorized, name, type, targetCluster, wuid, resultName, show });
+    }
+
+    private releaseSqlRun() {
+        this._sqlRunListener?.dispose();
+        this._sqlRunListener = undefined;
+        this._sqlRun = undefined;
     }
 
     navigateToLogicalFile(launchRequestArgs: LaunchRequestArguments, logicalFile: string, nodeGroup?: string, show = true) {
         const { protocol, serverAddress, port, path, user, password, rejectUnauthorized, name, type, targetCluster } = launchRequestArgs;
+        this.releaseSqlRun();
+        this._mode = "wu";
         this._navigate({ protocol, serverAddress, port, path, user, password, rejectUnauthorized, name, type, targetCluster, wuid: "", logicalFile, nodeGroup, show });
     }
 
@@ -185,6 +236,32 @@ export class ECLWatchPanelView implements vscode.WebviewViewProvider {
                 this._webviewView.show(true);
             }
         }
+    }
+
+    navigateSql(run: SqlRunSource, show = true) {
+        this._mode = "sql";
+        this._prevHash = undefined;
+        this.releaseSqlRun();
+        this._sqlRun = run;
+        this._sqlRunListener = run.onDidUpdate(state => this.postSqlState(state));
+        vscode.commands.executeCommand("setContext", "ecl.watch.lite.hasWuid", false);
+        if (!this._webviewView) {
+            //  State is posted once the webview reports "loaded"
+            if (show) {
+                vscode.commands.executeCommand("ecl.watch.lite.focus");
+            }
+        } else {
+            this.postSqlState(run.state());
+            if (show) {
+                this._webviewView.show(true);
+            }
+        }
+    }
+
+    private postSqlState(state: SQLRunState) {
+        if (this._mode !== "sql" || this._sqlRun?.runId !== state.runId || !this._webviewView) return;
+        this._webviewView.title = state.title;
+        this._webviewView.webview.postMessage({ command: "navigateSql", data: state } as Messages);
     }
 
     private _getHtmlForWebview(webview: vscode.Webview) {

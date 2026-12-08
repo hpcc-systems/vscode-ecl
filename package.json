@@ -82,6 +82,8 @@
     "@observablehq/parser": "6.1.0",
     "@observablehq/runtime": "6.1.0",
     "@observablehq/stdlib": "5.8.8",
+    "@sqltools/base-driver": "0.2.4",
+    "@sqltools/types": "0.2.1",
     "@types/node": "26.6.6",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
@@ -166,6 +168,7 @@
     "GordonSmith.observable-js"
   ],
   "activationEvents": [
+    "onLanguage:sql",
     "onNotebook:ecl-notebook",
     "onLanguageModelTool:ecl-extension-findWorkunits",
     "onLanguageModelTool:ecl-extension-findLogicalFiles",
@@ -488,6 +491,25 @@
           "dark": "resources/dark/play.svg"
         },
         "enablement": "ecl.connected"
+      },
+      {
+        "command": "ecl.sql.submit",
+        "category": "ECL",
+        "title": "%Submit SQL%",
+        "description": "%Submit SQL to HPCC Platform%",
+        "icon": {
+          "light": "resources/light/play.svg",
+          "dark": "resources/dark/play.svg"
+        },
+        "enablement": "ecl.sql.available && !ecl.sql.running"
+      },
+      {
+        "command": "ecl.sql.cancel",
+        "category": "ECL",
+        "title": "%Cancel SQL%",
+        "description": "%Cancel running SQL query%",
+        "icon": "$(debug-stop)",
+        "enablement": "ecl.sql.running"
       },
       {
         "command": "hpccPlatform.resubmitWU",
@@ -921,6 +943,13 @@
         "icon": "$(go-to-file)"
       },
       {
+        "command": "hpccResources.logicalFiles.openSQL",
+        "category": "ECL",
+        "title": "%Open SQL%",
+        "description": "%Open SQL preview%",
+        "icon": "$(code)"
+      },
+      {
         "command": "hpccResources.logicalFiles.copyName",
         "category": "ECL",
         "title": "%Copy Logical Filename%"
@@ -1264,6 +1293,11 @@
           "group": "ecl@5"
         },
         {
+          "when": "editorLangId == sql",
+          "command": "ecl.sql.submit",
+          "group": "hpcc@1"
+        },
+        {
           "when": "resourceLangId == kel && resourceExtname == .kel",
           "command": "kel.checkSyntax",
           "group": "navigation@998"
@@ -1319,6 +1353,21 @@
           "when": "resourceLangId == ecl && ecl.connected",
           "command": "hpccPlatform.switchTargetCluster",
           "group": "navigation@940"
+        },
+        {
+          "when": "resourceLangId == sql && !ecl.sql.running",
+          "command": "ecl.sql.submit",
+          "group": "navigation@900"
+        },
+        {
+          "when": "resourceLangId == sql && ecl.sql.running",
+          "command": "ecl.sql.cancel",
+          "group": "navigation@900"
+        },
+        {
+          "when": "resourceLangId == sql",
+          "command": "hpccPlatform.switch",
+          "group": "navigation@930"
         },
         {
           "when": "resourceLangId == kel",
@@ -1507,9 +1556,14 @@
           "group": "inline@20"
         },
         {
-          "command": "hpccResources.logicalFiles.browse",
+          "command": "hpccResources.logicalFiles.openSQL",
           "when": "view == hpccResources.logicalFiles && viewItem == LogicalFile",
           "group": "inline@30"
+        },
+        {
+          "command": "hpccResources.logicalFiles.browse",
+          "when": "view == hpccResources.logicalFiles && viewItem == LogicalFile",
+          "group": "inline@40"
         },
         {
           "command": "hpccResources.logicalFiles.view",
@@ -1522,9 +1576,14 @@
           "group": "1logicalFile@20"
         },
         {
-          "command": "hpccResources.logicalFiles.browse",
+          "command": "hpccResources.logicalFiles.openSQL",
           "when": "view == hpccResources.logicalFiles && viewItem == LogicalFile",
           "group": "1logicalFile@30"
+        },
+        {
+          "command": "hpccResources.logicalFiles.browse",
+          "when": "view == hpccResources.logicalFiles && viewItem == LogicalFile",
+          "group": "1logicalFile@40"
         },
         {
           "command": "hpccResources.logicalFiles.copyName",
@@ -1637,6 +1696,12 @@
         "key": "f5",
         "mac": "f5",
         "when": "editorTextFocus && editorLangId == ecl"
+      },
+      {
+        "command": "ecl.sql.submit",
+        "key": "f5",
+        "mac": "f5",
+        "when": "editorTextFocus && editorLangId == sql"
       },
       {
         "command": "ecl.submitNoArchive",
@@ -1801,6 +1866,20 @@
           "scope": "resource",
           "default": false,
           "description": "%Save file prior to submission%"
+        },
+        "ecl.sql.fetchSize": {
+          "type": "number",
+          "scope": "resource",
+          "default": 1000,
+          "minimum": 1,
+          "description": "%Number of rows fetched per SQL result page%"
+        },
+        "ecl.sql.maxBufferedRows": {
+          "type": "number",
+          "scope": "resource",
+          "default": 100000,
+          "minimum": 1,
+          "description": "%Maximum number of SQL rows buffered per statement%"
         },
         "ecl.includeFolders": {
           "type": "array",
@@ -2066,6 +2145,11 @@
                 "description": "%Max result limit for workunit results%",
                 "default": 100
               },
+              "sqlPort": {
+                "type": "number",
+                "description": "%WsSQL2 port (SQL submission)%",
+                "default": 8510
+              },
               "timeoutSecs": {
                 "type": "number",
                 "description": "%Default timeout (secs)%",
@@ -2087,6 +2171,7 @@
             "protocol": "http",
             "serverAddress": "localhost",
             "port": 8010,
+            "sqlPort": 8510,
             "path": "",
             "targetCluster": "hthor",
             "abortSubmitOnError": true,
@@ -2107,6 +2192,7 @@
               "protocol": "http",
               "serverAddress": "localhost",
               "port": 8010,
+              "sqlPort": 8510,
               "path": "",
               "targetCluster": "hthor",
               "abortSubmitOnError": true,
@@ -2126,6 +2212,7 @@
               "protocol": "https",
               "serverAddress": "localhost",
               "port": 18010,
+              "sqlPort": 18510,
               "path": "",
               "targetCluster": "hthor",
               "abortSubmitOnError": true,

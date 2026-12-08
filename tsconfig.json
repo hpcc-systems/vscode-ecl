@@ -28,6 +28,7 @@
     },
     "include": [
         "src/extension.ts",
+        "src/sqltools/ls/plugin.ts",
         "src/types/css.d.ts"
     ]
 }

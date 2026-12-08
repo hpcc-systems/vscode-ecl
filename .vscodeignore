@@ -5,6 +5,7 @@
 # Whitelist required files
 !dist*/**/*
 !resources/**/*
+!sqltools/**/*
 !snippets/**/*
 !syntaxes/**/*
 !ecl-tmLanguage/**/*
