@@ -9,6 +9,19 @@ Previously generated content (from standard-version) has been retained.
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [2.44.0](https://github.com/hpcc-systems/vscode-ecl/compare/ecl-v2.43.1...ecl-v2.44.0) (2026-12-08)
+
+
+### Features
+
+* add HPCC SQLTools driver and related functionality ([#548](https://github.com/hpcc-systems/vscode-ecl/issues/548)) ([ef2589c](https://github.com/hpcc-systems/vscode-ecl/commit/ef2589c62660f67c3ffa4735da6c585038728eaa))
+
+
+### Bug Fixes
+
+* bump versions (security) ([458dc81](https://github.com/hpcc-systems/vscode-ecl/commit/458dc8125f83c7267f23dc5410fd3d3155a18767))
+* bump versions (security) ([212ca80](https://github.com/hpcc-systems/vscode-ecl/commit/212ca8032ccca65699ba3bf9afc800e759897aaf))
+
 ## [2.43.1](https://github.com/hpcc-systems/vscode-ecl/compare/ecl-v2.43.0...ecl-v2.43.1) (2026-11-13)
 
 
